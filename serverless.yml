@@ -25,6 +25,12 @@ provider:
 functions:
   func:
     handler: handler.lambda_handler
+    vpc:
+      securityGroupIds:
+        - sg-09973a5d04d23d0cf
+      subnetIds:
+        - subnet-0747d3d3898c65bbf
+        - subnet-024f635e407f6219f
     environment:
       MONGODB_RSKYCLUSTER_REGION: ${param:MONGODB_RSKYCLUSTER_REGION}
       MONGODB_RSKYCLUSTER_DATA_API_APP_ID: ${param:MONGODB_RSKYCLUSTER_DATA_API_APP_ID}
