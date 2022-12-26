@@ -17,10 +17,10 @@ import logging
 logger = logging.getLogger()
 logger.setLevel(LOG_LEVEL)
 
-# from aws_xray_sdk.core import xray_recorder
+from aws_xray_sdk.core import xray_recorder
 
 
-# @xray_recorder.capture('mongodb_helper_mongodb_aggregate')
+@xray_recorder.capture('mongodb_helper_mongodb_aggregate')
 def mongodb_aggregate(signal_type, start_date, end_date):
     signal_days = int(signal_type[:-4]) + 1
 
@@ -265,7 +265,7 @@ def mongodb_aggregate(signal_type, start_date, end_date):
     return json.loads(message)
 
 
-# @xray_recorder.capture('mongodb_helper_mongodb_bulk_write')
+@xray_recorder.capture('mongodb_helper_mongodb_bulk_write')
 def mongodb_bulk_write(data):
     message = None
     try:

@@ -13,13 +13,13 @@ from libs.models.model import Model
 import json
 import logging
 
-# from aws_xray_sdk.core import xray_recorder
+from aws_xray_sdk.core import xray_recorder
 
 logger = logging.getLogger()
 logger.setLevel(LOG_LEVEL)
 
 
-# @xray_recorder.capture('handler_lambda_handler')
+@xray_recorder.capture('handler_lambda_handler')
 def lambda_handler(event, context):
     message = ''
 

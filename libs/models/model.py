@@ -17,7 +17,7 @@ import json
 
 from datetime import datetime, timedelta
 
-# from aws_xray_sdk.core import xray_recorder
+from aws_xray_sdk.core import xray_recorder
 import pandas as pd
 
 logger = logging.getLogger()
@@ -29,7 +29,7 @@ class Model:
     def __init__(self, request):
         self.request = json.loads(request)
 
-    # @xray_recorder.capture('model_get_target_date')
+    @xray_recorder.capture('model_get_target_date')
     def get_target_date(self, date):
         date_time_str = f'{date} 03:00:00'
         target_date_obj = datetime.strptime(
@@ -38,7 +38,7 @@ class Model:
 
         return target_date
 
-    # @xray_recorder.capture('model_get_dates')
+    @xray_recorder.capture('model_get_dates')
     def get_dates(self, date, signal_type):
         signal_days = int(signal_type[:-4])
 
@@ -53,7 +53,7 @@ class Model:
 
         return start_date, end_date
 
-    # @xray_recorder.capture('model_generate_anomaly_insights')
+    @xray_recorder.capture('model_generate_anomaly_insights')
     def generate_anomaly_insights(self):
         signal_types = ['3-Day', '7-Day', '30-Day']
         message = ''
