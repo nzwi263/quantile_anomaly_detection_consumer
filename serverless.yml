@@ -23,7 +23,7 @@ provider:
           Resource: "*"
 
 functions:
-  quantile-anomaly-detection-consumer:
+  func:
     handler: handler.lambda_handler
     environment:
       MONGODB_RSKYCLUSTER_REGION: ${param:MONGODB_RSKYCLUSTER_REGION}
