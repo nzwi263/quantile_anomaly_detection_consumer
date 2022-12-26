@@ -1,4 +1,4 @@
-service: riskbloq-quantile-anomaly-detection-consumer
+service: rq-quant-anomaly-detect-consumer
 deprecationNotificationMode: warn
 configValidationMode: error
 
