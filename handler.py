@@ -13,14 +13,14 @@ from libs.models.model import Model
 import json
 import logging
 
-from aws_xray_sdk.core import xray_recorder
+# from aws_xray_sdk.core import xray_recorder
 
 logger = logging.getLogger()
 logger.setLevel(LOG_LEVEL)
 
 
-@xray_recorder.capture('handler_init_producer')
-def init_producer(event, context):
+# @xray_recorder.capture('handler_lambda_handler')
+def lambda_handler(event, context):
     status_code = 200
     message = ''
 
@@ -28,14 +28,11 @@ def init_producer(event, context):
         return {'statusCode': 400, 'body': json.dumps({'message': 'No body was found'})}
 
     try:
+        logger.info('event received!')
         logger.info(event)
-        message = 'Exposing API Gateway Payload'
-        if event['path'] == '/producer':
-            message = Model(event['body']).send_queue_payloads()
-        elif event['path'] == '/retry':
-            message = Model(event['body']).retry_assets_history_fetch()
+        message, status_code = Model(event['body']).generate_anomaly_insights()
     except Exception as e:
-        logger.exception('Sending message to SQS queue failed!')
+        logger.exception('Message processing failed!')
         message = str(e)
         status_code = 500
 

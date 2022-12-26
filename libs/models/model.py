@@ -3,21 +3,21 @@
 # Title: model.py
 # Purpose: Main model for the project
 # Author: Nzwisisa Chidembo
-# Date Created: 23 Sept 2021
-# Date Updated: 23 Sept 2021
+# Date Created: 24 Dec 2022
+# Date Updated: 24 Dec 2022
 #
 #######################################
 from libs.helpers.constants_helper import *
-# from libs.helpers.s3_helper import get_assets_details, get_failed_assets_list, delete_failed_assets
-from libs.helpers.sqs_helper import send_sqs_queue_payload
-from libs.helpers.mongodb_helper import mongodb_find, mongodb_find_failed_assets
+from libs.helpers.mongodb_helper import mongodb_aggregate, mongodb_bulk_write
 
+from pymongo import UpdateOne
+from bson.objectid import ObjectId
 import logging
 import json
 
 from datetime import datetime, timedelta
 
-from aws_xray_sdk.core import xray_recorder
+# from aws_xray_sdk.core import xray_recorder
 import pandas as pd
 
 logger = logging.getLogger()
@@ -29,236 +29,124 @@ class Model:
     def __init__(self, request):
         self.date = json.loads(request)['date']
 
-    @xray_recorder.capture('model_get_dates')
-    def get_dates(self):
+    # @xray_recorder.capture('model_get_target_date')
+    def get_target_date(self):
+        date_time_str = f'{self.date} 03:00:00'
+        target_date_obj = datetime.strptime(
+            date_time_str, '%d-%m-%Y %H:%M:%S')
+        target_date = target_date_obj.strftime("%Y-%m-%d")
+
+        return target_date
+
+    # @xray_recorder.capture('model_get_dates')
+    def get_dates(self, signal_type):
+        signal_days = int(signal_type[:-4])
+
         date_time_str = f'{self.date} 03:00:00'
         start_date_obj = datetime.strptime(
             date_time_str, '%d-%m-%Y %H:%M:%S')
         end_date_obj = start_date_obj + timedelta(days=1)
+        start_date_obj = start_date_obj - timedelta(days=signal_days)
 
         start_date = start_date_obj.strftime("%Y-%m-%d")
         end_date = end_date_obj.strftime("%Y-%m-%d")
 
         return start_date, end_date
 
-    @xray_recorder.capture('model_batch_assets_payloads')
-    def batch_assets_payloads(self):
-        try:
-            # assetsDetails = get_assets_details()['Body']
-
-            # assetsDetailsDf = pd.read_csv(assetsDetails)
-
-            # calculate datetime strings for requested & +1 day requested
-
-            # date_time_str = f'{self.date} 03:00:00'
-            # start_date_obj = datetime.strptime(
-            #     date_time_str, '%d-%m-%Y %H:%M:%S')
-            # end_date_obj = start_date_obj + timedelta(days=1)
-
-            # start_date = start_date_obj.strftime("%Y-%m-%d")
-            # end_date = end_date_obj.strftime("%Y-%m-%d")
-
-            start_date, end_date = self.get_dates()
-
-            # print(f'model start_date / end_date : {start_date, end_date}')
-
-            # reading from mongodb instead of s3
-            coins_list = mongodb_find(start_date, end_date)['documents']
-
-            # organise coins into batches of 500
-            print(f'Length of coin_list: {len(coins_list)}')
-
-            coinsBatches = []
-            currentCoinsBatch = []
-
-            for idx, coin in enumerate(coins_list):
-                currentCoinsBatch.append(
-                    {
-                        "assetName": coin['id'],
-                        "date": self.date
-                    }
-                )
-
-                if (idx + 1) % 500 == 0:
-                    coinsBatches.append(currentCoinsBatch)
-                    currentCoinsBatch = []
-
-            # assetsDetailsDf = assetsDetailsDf.set_index('id')
-
-            # allAssetsList = list(assetsDetailsDf.index.values)
-
-            # assetsBatches = []
-            # currentAssetsBatch = []
-
-            # for idx, asset in enumerate(allAssetsList):
-            #     currentAssetsBatch.append(
-            #         {
-            #             "assetName": asset,
-            #             "date": self.date
-            #         }
-            #     )
-
-            #     if (idx + 1) % 30 == 0:
-            #         assetsBatches.append(currentAssetsBatch)
-            #         currentAssetsBatch = []
-        except Exception as e:
-            logger.exception(e)
-
-        return coinsBatches
-
-    @xray_recorder.capture('model_batch_queue_payloads')
-    def batch_queue_payloads(self, assetsBatches):
-        # queueRequestBatches = []
-        currentQueueBatch = []
-        currentQueueDelay = 0
+    # @xray_recorder.capture('model_generate_anomaly_insights')
+    def generate_anomaly_insights(self):
+        signal_types = ['3-Day', '7-Day', '30-Day']
+        message = ''
+        status_code = 200
 
         try:
-            for idx, batch in enumerate(assetsBatches):
-                currentQueueBatch.append(
-                    {
-                        "Id": str(idx),
-                        "MessageBody": json.dumps(batch),
-                        "DelaySeconds": currentQueueDelay * 180
-                    }
-                )
+            for signal_type in signal_types:
+                start_date, end_date = self.get_dates(signal_type)
 
-                currentQueueDelay += 1
+                assets_risk_scores = mongodb_aggregate(
+                    signal_type=signal_type,
+                    start_date=start_date,
+                    end_date=end_date
+                )['documents']
 
-                # if (idx + 1) % 10 == 0:
-                #     queueRequestBatches.append(
-                #         currentQueueBatch
-                #     )
-                #     currentQueueBatch = []
-                #     currentQueueDelay = 0
+                logger.info(f'Number of documents: {len(assets_risk_scores)}')
 
-                # if (idx + 1) == len(assetsBatches):
-                #     if len(currentQueueBatch) != 0:
-                #         queueRequestBatches.append(
-                #             currentQueueBatch
-                #         )
-        except Exception as e:
-            logger.exception(e)
+                signal_type_payload = []
 
-        # # temp
-        # with open(f'queueRequestBatches.json', 'w') as outfile:
-        #     json.dump(queueRequestBatches, outfile)
+                for asset_risk_score in assets_risk_scores:
+                    df = pd.DataFrame(
+                        [
+                            asset_risk_score['latest_prices_datetime'],
+                            asset_risk_score['latest_prices_data'],
+                            asset_risk_score['market_cap_scores_data'],
+                            asset_risk_score['liquidity_risk_scores_data'],
+                            asset_risk_score['volatility_risk_scores_data'],
+                            asset_risk_score['latest_volumes_data'],
+                            asset_risk_score['latest_market_caps_data'],
+                            asset_risk_score['volatility_indexes_data']
+                        ],
+                    index=[
+                        'timestamp',
+                        'latest_price_has_anomaly',
+                        'market_cap_score_has_anomaly',
+                        'liquidity_risk_score_has_anomaly',
+                        'volatility_risk_score_has_anomaly',
+                        'latest_volume_has_anomaly',
+                        'latest_market_cap_has_anomaly',
+                        'volatility_index_has_anomaly'
+                    ]).T
 
-        return currentQueueBatch
+                    ts = df['timestamp']
+                    data = df.loc[:, "latest_price_has_anomaly": "volatility_index_has_anomaly"]
 
-    @xray_recorder.capture('model_send_queue_payloads')
-    def send_queue_payloads(self):
+                    for column in data.columns:
+                        param = column
 
-        try:
-            assetsBatches = self.batch_assets_payloads()
-            queueRequestBatches = self.batch_queue_payloads(assetsBatches)
+                        qv1 = data[param].quantile(0.25)
+                        # qv2 = data[param].quantile(0.5)
+                        qv3 = data[param].quantile(0.75)
+                        qv_limit = QUANTILE_DEVIATION_LIMIT * (qv3 - qv1)
 
-            # queuesList = None
-            # with open(f'{QUEUE_LIST_FILENAME}', 'r') as f:
-            #     queuesList = json.loads(f.read())
+                        un_outliers_mask = (data[param] > qv3 + qv_limit) | (data[param] < qv1 - qv_limit)
+                        # un_outliers_data = data[param][un_outliers_mask]
+                        un_outliers_name = ts[un_outliers_mask]
 
-            # for idx, queue in enumerate(queuesList):
-            #     resp = send_sqs_queue_payload(
-            #         queueRegion=queue['queue_region'],
-            #         queueUrl=queue['queue_url'],
-            #         queuePayload=queueRequestBatches[idx]
-            #     )
+                        outliers_list = [x[:10] for x in un_outliers_name.tolist()]
 
-            resp = send_sqs_queue_payload(
-                queueRegion=SQS_QUEUE_REGION,
-                queueUrl=SQS_QUEUE_URL,
-                queuePayload=queueRequestBatches
-            )
+                        if self.get_target_date() in outliers_list:
+                            logger.debug(f'Anomaly found in asset (id.value): {asset_risk_score["id"]["value"]}')
+                            logger.debug(f'Anomaly found in asset (_id): {asset_risk_score["_id"]}')
+                            logger.debug(f'Anomaly found in asset (symbol): {asset_risk_score["symbol"]}')
+                            logger.debug(f'Anomaly found for {param}!')
+                            logger.debug(f'Anomaly date: {self.get_target_date()}')
+                            logger.debug(f'Anomaly outliers: {outliers_list}')
+                            logger.debug('************************************************')
 
-        except Exception as e:
-            logger.exception(e)
+                            signal_type_payload.append(
+                                UpdateOne(
+                                    {
+                                        '_id': ObjectId(asset_risk_score['id']['value']),
+                                    },
+                                    {
+                                        '$set': {
+                                            param: True
+                                        }
+                                    }
+                                )
+                            )
 
-        return 'Message accepted!'
+                logger.info(f'No. of {signal_type} anomalies detected is {len(signal_type_payload)}')
+                logger.debug(signal_type_payload)
 
-    @xray_recorder.capture('model_retry_batch_assets_payloads')
-    def retry_batch_assets_payloads(self, failedAssetsList):
-        try:
-            assetsBatches = []
-            currentAssetsBatch = []
+                mongodb_bulk_write(signal_type_payload)
 
-            for idx, asset in enumerate(failedAssetsList):
-
-                try:
-                    # print('asset: ', asset)
-                    currentAssetsBatch.append(
-                        {
-                            "assetName": asset['id'],
-                            "date": self.date
-                        }
-                    )
-                except Exception as e:
-                    logger.exception(e)
-
-                if (idx + 1) % 500 == 0:
-                    assetsBatches.append(currentAssetsBatch)
-                    currentAssetsBatch = []
-
-                if (idx + 1) == len(failedAssetsList):
-                    if len(currentAssetsBatch) != 0:
-                        assetsBatches.append(
-                            currentAssetsBatch
-                        )
+                # break
+            
+            message = 'Anomaly insights generated successfully!'
 
         except Exception as e:
-            logger.exception(e)
+            logger.exception('Anomaly insights generation failed!')
+            message = str(e)
+            status_code = 500
 
-        return assetsBatches
-
-    @xray_recorder.capture('model_retry_assets_history_fetch')
-    def retry_assets_history_fetch(self):
-        try:
-            # failedAssetsList = get_failed_assets_list(self.date)
-            # assetsBatches = self.retry_batch_assets_payloads(
-            #     failedAssetsList)
-            # queueRequestBatches = self.batch_queue_payloads(assetsBatches)
-
-            # queuesList = None
-            # with open(f'{QUEUE_LIST_FILENAME}', 'r') as f:
-            #     queuesList = json.loads(f.read())
-
-            # deleteCount = delete_failed_assets(failedAssetsList, self.date)
-
-            # # logger.info('########### queueRequestBatches ###########')
-            # # logger.info(queueRequestBatches)
-
-            # for idx, queue in enumerate(queuesList):
-            #     try:
-            #         resp = send_sqs_queue_payload(
-            #             queueRegion=queue['queue_region'],
-            #             queueUrl=queue['queue_url'],
-            #             queuePayload=queueRequestBatches[idx]
-            #         )
-            #     except Exception as e:
-            #         logger.exception(e)
-
-            start_date, end_date = self.get_dates()
-
-            failed_coins = mongodb_find_failed_assets(
-                start_date, end_date)['documents']
-            # print('failed_coin[0]: ', failed_coins[0]['id'])
-            failed_assets_batches = self.retry_batch_assets_payloads(
-                failed_coins)
-
-            queueRequestBatches = self.batch_queue_payloads(
-                failed_assets_batches)
-
-            # print('failed_assets_batches: ', queueRequestBatches)
-
-            for queue in queueRequestBatches:
-                try:
-                    resp = send_sqs_queue_payload(
-                        queueRegion=SQS_QUEUE_REGION,
-                        queueUrl=SQS_QUEUE_URL,
-                        queuePayload=[queue]
-                    )
-                except Exception as e:
-                    logger.exception(e)
-
-        except Exception as e:
-            logger.exception(e)
-
-        return 'Message accepted!'
+        return message, status_code
