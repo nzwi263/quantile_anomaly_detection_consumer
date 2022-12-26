@@ -1,18 +1,17 @@
-service: riskbloq-quantile-anomaly-detection
+service: riskbloq-quantile-anomaly-detection-consumer
 deprecationNotificationMode: warn
 configValidationMode: error
 
 provider:
   name: aws
   runtime: python3.9
-  timeout: 60
+  timeout: 900
   layers:
     - arn:aws:lambda:${param:AWS_REGION}:770693421928:layer:Klayers-p39-pandas:9
     - arn:aws:lambda:${param:AWS_REGION}:770693421928:layer:Klayers-p39-requests:8
     - arn:aws:lambda:${param:AWS_REGION}:770693421928:layer:Klayers-p39-pymongo:5
     - arn:aws:lambda:${param:AWS_REGION}:770693421928:layer:Klayers-p39-aws-xray-sdk:9
   tracing:
-    apiGateway: true
     lambda: true
   iam:
     role:
@@ -24,7 +23,7 @@ provider:
           Resource: "*"
 
 functions:
-  quantile-anomaly-detection:
+  quantile-anomaly-detection-consumer:
     handler: handler.lambda_handler
     environment:
       MONGODB_RSKYCLUSTER_REGION: ${param:MONGODB_RSKYCLUSTER_REGION}
@@ -37,6 +36,24 @@ functions:
       MONGODB_RSKYCLUSTER_DATABASE_USER_PASSWORD: ${param:MONGODB_RSKYCLUSTER_DATABASE_USER_PASSWORD}
       QUANTILE_DEVIATION_LIMIT: ${param:QUANTILE_DEVIATION_LIMIT}
     events:
-      - http:
-          path: producer
-          method: post
+      - sqs:
+          arn:
+            Fn::GetAtt:
+              - quantileAnomalyDetectionConsumerQueue
+              - Arn
+          batchSize: 1
+
+resources:
+  Resources:
+    quantileAnomalyDetectionConsumerQueue:
+      Type: "AWS::SQS::Queue"
+      Properties:
+        RedrivePolicy:
+          deadLetterTargetArn:
+            "Fn::GetAtt":
+              - quantileAnomalyDetectionConsumerDeadLetterQueue
+              - Arn
+          maxReceiveCount: 1
+        VisibilityTimeout: 7200
+    quantileAnomalyDetectionConsumerDeadLetterQueue:
+      Type: "AWS::SQS::Queue"

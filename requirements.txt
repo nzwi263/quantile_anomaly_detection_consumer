@@ -1,1 +1,6 @@
 aws-xray-sdk
+requests
+pymongo
+pandas
+pytest
+pytest-env
